@@ -3,27 +3,18 @@ def adjust_config(options=None):
         options.nkeypoints = 24
         options.state_dim =  66
         options.fps = 10
-        if options.dataset.endswith('partial'):
-            options.nepoch = 2000
-            options.firstdecay = 1200
-            options.seconddecay = 1600
-        else:
-            options.nepoch = 4000
-            options.firstdecay = 3000
-            options.seconddecay = 3500
+        schedule = (2000, 1200, 1600) if options.dataset.endswith('partial') else (4000, 3000, 3500)
     elif options.dataset.startswith('hand'):
         options.nkeypoints = 21
         options.state_dim = 48
         options.fps = 5
-        if options.dataset.endswith('partial'):
-            options.nepoch = 2000
-            options.firstdecay = 1200
-            options.seconddecay = 1600
-        else:
-            options.nepoch = 2000
-            options.firstdecay = 1200
-            options.seconddecay = 1600
+        schedule = (2000, 1200, 1600)
     else:
         raise ValueError("Wrong Dataset Assignment!")
+
+    # Values given on the command line have priority.
+    for name, value in zip(('nepoch', 'firstdecay', 'seconddecay'), schedule):
+        if getattr(options, name) is None:
+            setattr(options, name, value)
 
     return options

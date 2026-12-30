@@ -22,10 +22,10 @@ from src.utils.pl_callbacks import *
 parser = argparse.ArgumentParser()
 # about training itself
 parser.add_argument('--seed', type=int, default=2, help='seed for random')
-parser.add_argument('--nepoch', type=int, default=2000, help='')
+parser.add_argument('--nepoch', type=int, default=None, help='number of epochs (default: value used in the paper, see src/dataset/config.py)')
 parser.add_argument('--lrate', type=float, default=5e-4, help='')
-parser.add_argument('--firstdecay', type=int, default=1200, help='epoch for first lr decay')
-parser.add_argument('--seconddecay', type=int, default=1600, help='epoch for second lr decay')
+parser.add_argument('--firstdecay', type=int, default=None, help='epoch for first lr decay (default: as above)')
+parser.add_argument('--seconddecay', type=int, default=None, help='epoch for second lr decay (default: as above)')
 parser.add_argument('--max_grad_norm', type=float, default=30.0, help='')
 parser.add_argument('--num_workers', type=int, default=0, help='')
 

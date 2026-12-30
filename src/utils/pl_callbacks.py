@@ -31,13 +31,13 @@ class TrainLogCallback(Callback):
                 trainer.logger.experiment.add_scalar('a_train/shape', shape, pl_module.current_epoch)
 
             elif pl_module.pretrained_mode == 1:
-                latent_diff = outputs['latent_diff']
+                feature = outputs['feature']
                 shape = outputs['shape']
                 aux_pose = outputs['aux_pose']
                 pose_recon = outputs['pose_recon']
                 joint_recon = outputs['joint_recon']
 
-                trainer.logger.experiment.add_scalar('b_train/latent_diff', latent_diff, pl_module.current_epoch)
+                trainer.logger.experiment.add_scalar('b_train/feature', feature, pl_module.current_epoch)
                 trainer.logger.experiment.add_scalar('b_train/aux_pose', aux_pose, pl_module.current_epoch)
                 trainer.logger.experiment.add_scalar('b_train/shape', shape, pl_module.current_epoch)
                 trainer.logger.experiment.add_scalar('b_train/joint_recon', joint_recon, pl_module.current_epoch)
@@ -47,6 +47,8 @@ class ValLogCallback(Callback):
     def on_validation_epoch_end(self, trainer, pl_module):
         if trainer.logger:
             outputs = pl_module.val_loss_terms
+            if pl_module.pretrained_mode == 2:
+                print('\n'.join('%s: %.6f' % (name, value) for name, value in outputs.items()))
             if pl_module.pretrained_mode == 0:
                 kl_pose = outputs['kl_pose_loss']
                 pose_recon = outputs['pose_recon_loss']
@@ -61,7 +63,7 @@ class ValLogCallback(Callback):
                 trainer.logger.experiment.add_scalar('a_val/shape', shape, pl_module.current_epoch)
 
             elif pl_module.pretrained_mode == 1 or pl_module.pretrained_mode == 2:
-                latent_diff = outputs['latent_diff_loss']
+                feature = outputs['feature_loss']
                 shape = outputs['shape_loss']
                 pose_recon = outputs['pose_recon_loss']
                 joint_recon = outputs['joint_recon_loss']
@@ -69,7 +71,7 @@ class ValLogCallback(Callback):
 
                 trainer.logger.experiment.add_scalar('b_val/pose_recon', pose_recon, pl_module.current_epoch)
                 trainer.logger.experiment.add_scalar('b_val/joint_recon', joint_recon, pl_module.current_epoch)
-                trainer.logger.experiment.add_scalar('b_val/latent_diff', latent_diff, pl_module.current_epoch)
+                trainer.logger.experiment.add_scalar('b_val/feature', feature, pl_module.current_epoch)
                 trainer.logger.experiment.add_scalar('b_val/shape', shape, pl_module.current_epoch)
                 trainer.logger.experiment.add_scalar('b_val/vertex', vertex, pl_module.current_epoch)
                 

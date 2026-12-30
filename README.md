@@ -5,68 +5,100 @@ Official Github repository for <b>Dynamic Mesh Recovery from Partial Point Cloud
 
 
 ## Installation
-We use Anaconda3 for environment setup. We provide [yaml](./installation/motion_env.yaml) file for the installation or you can use the shell script given below.
+We use Anaconda3 for environment setup (Python 3.8, PyTorch 1.11, CUDA 11.3). All commands below are run from the repository root.
 ```
 ./installation/setup_env.sh
+conda activate dmr
 ```
 
 ## Dataset Preparation
-### Human
-First, download SMPL model from [here](https://smpl.is.tue.mpg.de/). You need to download `version 1.1.0 for Python 2.7 (female/male/neutral, 300 shape PCs)` as we use neutral body shape as a default.
+The datasets and body models have their own licenses, so please download them from the official websites. We assume the following structure:
+```
+data/models/                 body models
+raw_data/amass/              AMASS, <dataset>/<subject>/<motion>.npz
+raw_data/InterHand2.6M/      annotations/{train,val,test}/InterHand2.6M_*_MANO_NeuralAnnot.json
+raw_data/HanCo/              rgb/, calib/
+raw_data/contra-hand/        clone of the HanCo authors' repository
+raw_data/BerkeleyMHAD/       Calibration/, Kinect/, Mocap/
+```
 
-After downloading SMPL model, you need to download [AMASS](https://amass.is.tue.mpg.de/index.html) dataset. We used all datasets given in AMASS, excluding the datasets without SMPL+H format (CNRS, WEIZMANN).
+### Body models
+- [SMPL](https://smpl.is.tue.mpg.de/): download `version 1.1.0 for Python 2.7 (female/male/neutral, 300 shape PCs)` and copy the three models.
+- [MANO](https://mano.is.tue.mpg.de/): download `Models & Code` and copy both hands.
+```
+mkdir -p data/models
+cp SMPL_python_v.1.1.0/smpl/models/basicmodel_*_lbs_10_207_0_v1.1.0.pkl data/models/
+cp mano_v1_2/models/MANO_{RIGHT,LEFT}.pkl data/models/
+```
+
+### Human
+**Full point clouds (step 1).** Download the `SMPL+H G` files of [AMASS](https://amass.is.tue.mpg.de/index.html) and extract them into `raw_data/amass`. We used every dataset except CNRS and WEIZMANN. MOYO was added to AMASS later and is not part of the paper either. CMU becomes the test split.
+```
+python data/preprocess_full_human.py --amass_dir raw_data/amass --out_dir data/human
+```
+
+**Partial point clouds (step 2).**
+```
+python data/preprocess_partial_human.py --amass_dir raw_data/amass --out_dir data/human_partial
+```
+> **Note.** This script is a re-implementation with Open3D, not the code used for the paper. For the paper we rendered CMU motions with [SURREAL](https://github.com/gulvarol/surreal) and converted the depth maps to point clouds following [VoteHMR](https://github.com/hanabi7/VoteHMR). We cannot redistribute our modified copy of SURREAL. The script uses the same clip lengths, strides, camera and number of points, but the motions, body shapes and split are not identical, so expect numbers different from the paper.
+
+To use the original pipeline instead, run SURREAL with `stepsize = 12` and `clipsize = 50` in its `config`, one pass for each of the strides 50, 30 and 70, and depth and segmentation as output. Skip the sequences whose name starts with `ung` and clips shorter than 40 frames, and sample 5,000 points per frame from the depth map. The points then have to be moved back to the coordinate frame of the SMPL parameters. We used 2,759 clips, 200 of them for testing.
+
+**Real scans (test only).** Download the calibration, Kinect and mocap data of [Berkeley MHAD](https://tele-immersion.citris-uc.org/berkeley_mhad). It has no SMPL annotation, so only the point clouds and joints are meaningful.
+```
+python data/preprocess_mhad.py --mhad_dir raw_data/BerkeleyMHAD --out_dir data/human_mhad_partial
+```
 
 ### Hand
-Download MANO model from [here](https://mano.is.tue.mpg.de/) to handle hand parametric model. We will use `MANO_RIGHT.pkl` and `MANO_LEFT.pkl` model files.
-
-After downloading MANO model, you need to download [HanCo](https://lmb.informatik.uni-freiburg.de/resources/datasets/HanCo.en.html) and [InterHand2.6M](https://mks0601.github.io/InterHand2.6M/) dataset.
-
-### Preprocessing
-TODO
-
-For the full point cloud data, we sample the point clouds on the mesh surface.
+**Full point clouds (step 1).** Download the MANO annotations (NeuralAnnot) of [InterHand2.6M](https://mks0601.github.io/InterHand2.6M/), and the RGB images and calibration of [HanCo](https://lmb.informatik.uni-freiburg.de/resources/datasets/HanCo.en.html). The MANO parameters of HanCo are predicted by the [network of its authors](https://github.com/lmb-freiburg/contra-hand):
 ```
-# For human sequence
-python ./data/preprocess_full_human.py
+git clone https://github.com/lmb-freiburg/contra-hand raw_data/contra-hand
+cd raw_data/contra-hand
+curl https://lmb.informatik.uni-freiburg.de/data/HanCo/contra-hand-ckpt.zip -o contra-hand-ckpt.zip && unzip contra-hand-ckpt.zip
+cp ../../data/models/MANO_RIGHT.pkl mano_models/
+cd ../..
 
-# For hand sequence
-python ./data/preprocess_full_hand.py
+python data/preprocess_full_hand.py interhand --interhand_dir raw_data/InterHand2.6M/annotations
+python data/preprocess_full_hand.py hanco --hanco_dir raw_data/HanCo --contra_hand_dir raw_data/contra-hand
+```
+**Partial point clouds (step 2).** The hand test split is rendered from five fixed cameras (`data/hand_views`).
+```
+python data/preprocess_partial_hand.py --hand_dir data/hand --out_dir data/hand_partial
 ```
 
-For human synthetic partial point cloud data, we followed the method used in [VoteHMR](https://github.com/hanabi7/VoteHMR) which uses [SURREAL](https://github.com/gulvarol/surreal) dataset generation pipeline as a backbone.
-
-* We will upload the partial point cloud preprocessing code using Open3D library later.
-
-Follow the instructions of SURREAL and generate the partial point cloud sequence of human motions.
-Make sure the `.npz` files are formed as below:
+### File format
+Files are stored as `data/<dataset>/{train,test}/<name>/<subject>/*.npz`. To train on your own data, name the folder `human*` or `hand*`, ending with `partial` if it has partial point clouds. An example is given [here](./data/human_partial_example.npz).
 ```
 *.npz
 ├── body_pose [T, P]
 ├── body_shape [T, B]  <== [1, B] expanded
 ├── joints [T, J, 3]
 ├── points [T, N, 3]
-├── partial_points [T, N', 3]
+├── partial_points [T, N', 3]   (partial datasets only)
 └── trans [T, 3]
 ```
-We give an example `.npz` file [here](./data/human_partial_example.npz).
 
 ## Training
+Batch sizes are set for 24GB VRAM GPUs. The number of epochs and the learning rate schedule of the paper are used unless `--nepoch`, `--firstdecay` and `--seconddecay` are given. Checkpoints are saved in `output/<model>/<dataset>/<exp_name>/lightning_logs/version_*/checkpoints`.
 ### 1. Train kinematic prior from full point cloud sequence
-Batch number is set for 24GB VRAM GPUs.
+`[DATASET_NAME]` is `human` or `hand`.
 ```
-python train.py --dataset [DATASET_NAME] --nbatch 32 --Ttot 40 --inputpc_size 1024 --pretrained_mode 0 --num_workers [NUM_WORKERS] --exp_name [EXPERIMENT_NAME]
+python train.py --dataset [DATASET_NAME] --nbatch 32 --Ttot 40 --inputpc_size 1024 --pretrained_mode 0 --br_initial 0.4 --num_workers [NUM_WORKERS] --exp_name [EXPERIMENT_NAME]
 ```
 ### 2. Train to recover full mesh from partial point cloud sequence
-Set <i>pretrained_pth</i> as the pretrained path file that is saved in step 1.
-Batch number is set for 24GB VRAM GPUs.
+`[DATASET_NAME]` is `human_partial` or `hand_partial`. Set <i>pretrained_pth</i> as the checkpoint saved in step 1. Add `--noise_sigma 0.01` for the hand.
 ```
-python train.py --dataset [DATASET_NAME] --nbatch 24 --Ttot 40 --inputpc_size 1024 --pretrained_mode 1 --pretrained_pth [PRETRAINED_PRIOR_PTH] --exp_name [EXPERIEMNT_NAME]
+python train.py --dataset [DATASET_NAME] --nbatch 24 --Ttot 40 --inputpc_size 1024 --pretrained_mode 1 --lrate 1e-4 --br_initial 0.4 --pretrained_pth [PRETRAINED_PRIOR_PTH] --exp_name [EXPERIMENT_NAME]
 ```
 ## Evaluation
-Set <i>pretrained_pth</i> as the pretrained path file that is saved in step 2.
+Set <i>pretrained_pth</i> as the checkpoint saved in step 2. The errors on the test split are printed; the pose error is summed over the joints.
 ```
-python train.py --dataset [DATASET_NAME] --nbatch 32 --Ttot 40 --inputpc_size 1024 --pretrained_mode 2 --pretrained_pth [PRETRAINED_PRIOR_PTH] --exp_name [EXPERIEMNT_NAME]
+python train.py --dataset [DATASET_NAME] --nbatch 32 --Ttot 40 --inputpc_size 1024 --pretrained_mode 2 --random_crop 0 --pretrained_pth [PRETRAINED_FOLLOWER_PTH] --exp_name [EXPERIMENT_NAME]
 ```
+
+## Third-party code
+`src/dataset/manopth` is a modified copy of [manopth](https://github.com/hassony2/manopth) (GPL-3.0, see its [LICENSE](./src/dataset/manopth/LICENSE)), and `src/dataset/human_body_prior` is taken from [human_body_prior](https://github.com/nghorbani/human_body_prior) and subject to its license.
 
 ## Bibtex
 ```bibtex

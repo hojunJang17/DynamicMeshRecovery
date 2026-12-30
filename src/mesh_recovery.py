@@ -428,7 +428,7 @@ class MeshRecovery(pl.LightningModule):
                 vertex=vertex
             )
         
-        elif self.pretraned_mode == 1:
+        elif self.pretrained_mode == 1:
             aux_pose = []
             feature = []
             pose_recon = []
@@ -628,7 +628,7 @@ class MeshRecovery(pl.LightningModule):
                 padding_mask=padding_mask1d
             )
 
-        elif self.pretrained_mode == 1:
+        elif self.pretrained_mode in (1, 2):
             body_pose_6d = axis_angle_to_rotation_6d(body_pose.reshape(B, T, -1, 3)).view(B, T, -1)
 
             # PointNet feature extraction
@@ -835,7 +835,7 @@ class MeshRecovery(pl.LightningModule):
                 vertex_loss=vertex_loss
             )
         
-        elif self.pretrained_mode == 1:
+        elif self.pretrained_mode in (1, 2):
             aux_pose_loss = []
             feature_loss = []
             pose_recon_loss = []

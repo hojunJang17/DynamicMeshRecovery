@@ -56,10 +56,7 @@ class DATA_proc(data.Dataset):
                 start = random.randint(0, time_length - 1 - (self.T - 1))
             # start = 0
         else:
-            offset = (self.epoch_id % self.T)
-            start = self.epoch_id % (time_length // (self.T)) * (self.T) + offset
-            if start + (self.T - 1) >= x.shape[0]:
-                start = max(start - 2 * offset, 0)
+            start = 0
 
         x = crop_sequence(x, start, self.T)
         body_pose = crop_sequence(body_pose, start, self.T)
@@ -92,10 +89,7 @@ class DATA_proc(data.Dataset):
             return index, x, joints, body_pose, body_shape, trans, x
 
     def __len__(self):
-        if self.split == 'train':
-            return len(self.seq_path) // 10
-        else:
-            return len(self.seq_path)
+        return len(self.seq_path)
 
 
 class DATA_PL(pl.LightningDataModule):

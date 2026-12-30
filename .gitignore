@@ -7,3 +7,5 @@ debug/
 
 !/data/*.py
 !/data/human_partial_example.npz
+!/data/hand_views/
+raw_data/
