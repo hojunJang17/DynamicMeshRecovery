@@ -6,8 +6,9 @@ import cv2
 
 import sys
 sys.path.append('src/dataset')
-from human_body_prior.body_model.body_model import BodyModel
 from manopth.manolayer import ManoLayer
+
+from src.utils.body_utils import load_smpl
 
 
 def vis_keypoints(input_pcd, keypoints, logger_path, log_num=8, group='track', padding_mask=None):
@@ -110,7 +111,7 @@ def vis_mesh(pose, shape, trans, logger_path, log_num=8, group='mesh', padding_m
 
     if P == 66:
         bm_smpl_fname = 'data/models/basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl'
-        body_model = BodyModel(bm_fname=bm_smpl_fname, num_betas=shape_cpu.shape[-1])
+        body_model = load_smpl(bm_smpl_fname, num_betas=shape_cpu.shape[-1])
     elif P == 48:
         hand_model = ManoLayer(mano_root='data/models', use_pca=False, ncomps=45, flat_hand_mean=False, center_idx=9)
 

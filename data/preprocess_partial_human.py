@@ -31,7 +31,7 @@ from tqdm import tqdm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'data'))
-sys.path.insert(0, os.path.join(ROOT, 'src', 'dataset'))
+sys.path.insert(0, ROOT)
 from depth_utils import render_partial_points, resample
 from preprocess_full_human import FPS, NUM_BETAS, NUM_FRAMES, load_motion
 
@@ -47,10 +47,10 @@ args = None
 
 def init_worker(parsed_args):
     global body_models, args
-    from human_body_prior.body_model.body_model import BodyModel
+    from src.utils.body_utils import load_smpl
     torch.set_num_threads(1)
     args = parsed_args
-    body_models = [BodyModel(bm_fname=path, num_betas=NUM_BETAS) for path in args.smpl_paths]
+    body_models = [load_smpl(path, num_betas=NUM_BETAS) for path in args.smpl_paths]
 
 
 def random_extrinsic(pelvis):

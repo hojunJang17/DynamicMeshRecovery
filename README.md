@@ -10,6 +10,10 @@ We use Anaconda3 for environment setup (Python 3.8, PyTorch 1.11, CUDA 11.3). Al
 ./installation/setup_env.sh
 conda activate dmr
 ```
+The SMPL layer comes from [human_body_prior](https://github.com/nghorbani/human_body_prior), which has its own [license](https://github.com/nghorbani/human_body_prior/blob/4c246d8a83ce16d3cff9c79dcf04d81fa440a6bc/LICENSE) (non-commercial research only, no redistribution). Please read it and install the package yourself. Use this version, since newer ones need a newer PyTorch.
+```
+pip install --no-deps git+https://github.com/nghorbani/human_body_prior@4c246d8a83ce16d3cff9c79dcf04d81fa440a6bc
+```
 
 ## Dataset Preparation
 The datasets and body models have their own licenses, so please download them from the official websites. We assume the following structure:
@@ -30,6 +34,7 @@ mkdir -p data/models
 cp SMPL_python_v.1.1.0/smpl/models/basicmodel_*_lbs_10_207_0_v1.1.0.pkl data/models/
 cp mano_v1_2/models/MANO_{RIGHT,LEFT}.pkl data/models/
 ```
+The SMPL models are converted to `.npz` files in the same folder when they are first used.
 
 ### Human
 **Full point clouds (step 1).** Download the `SMPL+H G` files of [AMASS](https://amass.is.tue.mpg.de/index.html) and extract them into `raw_data/amass`. We used every dataset except CNRS and WEIZMANN. MOYO was added to AMASS later and is not part of the paper either. CMU becomes the test split.
@@ -91,14 +96,20 @@ python train.py --dataset [DATASET_NAME] --nbatch 32 --Ttot 40 --inputpc_size 10
 ```
 python train.py --dataset [DATASET_NAME] --nbatch 24 --Ttot 40 --inputpc_size 1024 --pretrained_mode 1 --lrate 1e-4 --br_initial 0.4 --pretrained_pth [PRETRAINED_PRIOR_PTH] --exp_name [EXPERIMENT_NAME]
 ```
+## Pretrained Checkpoints
+The human and hand models are available on [Hugging Face](https://huggingface.co/Hojun0208/DynamicMeshRecovery). They contain the networks of both steps, so they can be used for evaluation and also as <i>pretrained_pth</i> of step 2. The body models are not included.
+```
+pip install huggingface_hub
+huggingface-cli download Hojun0208/DynamicMeshRecovery dmr_human.ckpt dmr_hand.ckpt --local-dir checkpoints
+```
 ## Evaluation
-Set <i>pretrained_pth</i> as the checkpoint saved in step 2. The errors on the test split are printed; the pose error is summed over the joints.
+Set <i>pretrained_pth</i> as the checkpoint saved in step 2, or as `checkpoints/dmr_human.ckpt` for `human_partial` and `checkpoints/dmr_hand.ckpt` for `hand_partial`. The errors on the test split are printed. `joint_error` is the mean joint distance (m, or 0.1 m for the hand, whose data is scaled by 10) and `rotation_error` is the mean joint rotation error (rad). A few results are also rendered as GIFs, which takes a few minutes; lower `--log_gif_num` to speed it up.
 ```
 python train.py --dataset [DATASET_NAME] --nbatch 32 --Ttot 40 --inputpc_size 1024 --pretrained_mode 2 --random_crop 0 --pretrained_pth [PRETRAINED_FOLLOWER_PTH] --exp_name [EXPERIMENT_NAME]
 ```
 
 ## Third-party code
-`src/dataset/manopth` is a modified copy of [manopth](https://github.com/hassony2/manopth) (GPL-3.0, see its [LICENSE](./src/dataset/manopth/LICENSE)), and `src/dataset/human_body_prior` is taken from [human_body_prior](https://github.com/nghorbani/human_body_prior) and subject to its license.
+`src/dataset/manopth` is a modified copy of [manopth](https://github.com/hassony2/manopth) (GPL-3.0, see its [LICENSE](./src/dataset/manopth/LICENSE)).
 
 ## Bibtex
 ```bibtex

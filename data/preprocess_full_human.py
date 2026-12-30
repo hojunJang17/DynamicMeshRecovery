@@ -20,7 +20,7 @@ import trimesh
 from tqdm import tqdm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'src', 'dataset'))
+sys.path.insert(0, ROOT)
 
 FPS = 10
 NUM_FRAMES = 40
@@ -32,10 +32,10 @@ args = None
 
 def init_worker(parsed_args):
     global body_model, args
-    from human_body_prior.body_model.body_model import BodyModel
+    from src.utils.body_utils import load_smpl
     torch.set_num_threads(1)
     args = parsed_args
-    body_model = BodyModel(bm_fname=args.smpl_path, num_betas=NUM_BETAS)
+    body_model = load_smpl(args.smpl_path, num_betas=NUM_BETAS)
 
 
 def load_motion(path, fps=FPS):

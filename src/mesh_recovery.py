@@ -7,9 +7,9 @@ import random
 
 import sys
 sys.path.append('src/dataset')
-from human_body_prior.body_model.body_model import BodyModel
 from manopth.manolayer import ManoLayer
 
+from src.utils.body_utils import load_smpl
 from src.utils.geo_utils import *
 from src.utils.mask_utils import generate_padding_mask1d
 from src.modules.pointnet import PointNetfeat
@@ -50,6 +50,7 @@ class MeshRecovery(pl.LightningModule):
 
         self.SAMPLE_NUM = 1
 
+        self.state_dim = options.state_dim
         state_dim = options.state_dim * 2
 
         # PointNet
@@ -97,19 +98,28 @@ class MeshRecovery(pl.LightningModule):
 
         if self.dataset.startswith('human'):
             bm_smpl_fname = 'data/models/basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl'
-            self.body_model = BodyModel(bm_fname=bm_smpl_fname, num_betas=options.shape_num)
+            self.body_model = load_smpl(bm_smpl_fname, num_betas=options.shape_num)
         elif self.dataset.startswith('hand'):
             self.hand_model = ManoLayer(mano_root='data/models', use_pca=False, ncomps=45, flat_hand_mean=False, center_idx=9)
 
         self.feature_weight = options.feature_weight
         self.feature_follower = FeatureFollower(options)
 
+        # The released checkpoints estimate the shape in each frame and average it over the sequence.
+        self.shape_per_frame = options.shape_per_frame
+        shape_in = self.nhidden_kypt if self.shape_per_frame else self.Ttot * self.nhidden_kypt
         self.shape_estimator = nn.Sequential(
-            nn.Linear(in_features=self.Ttot * self.nhidden_kypt, out_features=128),
+            nn.Linear(in_features=shape_in, out_features=128),
             nn.LeakyReLU(),
             nn.Linear(in_features=128, out_features=options.shape_num)
         )
     
+    def estimate_shape(self, feat):
+        # (B, T, N_hidden) --> (B, shape_num)
+        if self.shape_per_frame:
+            return self.shape_estimator(feat).mean(dim=1)
+        return self.shape_estimator(feat.view(feat.shape[0], -1))
+
     def configure_optimizers(self):
         if self.pretrained_mode == 0:
             for child in self.feature_follower.modules():
@@ -163,7 +173,7 @@ class MeshRecovery(pl.LightningModule):
             aux_pose_loss = (aux_pose_6d - body_pose_6d).pow(2).sum(dim=-1).mean()
 
             # shape parameter estimation
-            best_shape = self.shape_estimator(feat_trans.view(B, -1))  # (B, shape_num)
+            best_shape = self.estimate_shape(feat_trans)  # (B, shape_num)
             best_shape = best_shape[:, None]  # (B, 1, shape_num)
             best_shape = best_shape.repeat_interleave(T, 1)  # (B, T, shape_num)
             best_shape_flat = best_shape.view(B * T, -1)
@@ -293,7 +303,7 @@ class MeshRecovery(pl.LightningModule):
             aux_pose_loss = (aux_pose_6d - body_pose_6d).pow(2).sum(dim=-1).mean()
 
             # shape parameter estimation
-            part_shape = self.shape_estimator(partial_pcd_feat.view(B, -1))  # (B, shape_num)
+            part_shape = self.estimate_shape(partial_pcd_feat)  # (B, shape_num)
             part_shape = part_shape[:, None]  # (B, 1, shape_num)
             part_shape = part_shape.repeat_interleave(T, 1)  # (B, T, shape_num)
             
@@ -495,7 +505,7 @@ class MeshRecovery(pl.LightningModule):
             aux_pose_loss = rotation_6d_difference(body_pose_6d, aux_pose_6d).sum(-1).mean()
 
             # shape parameter estimation
-            best_shape = self.shape_estimator(feat_trans.view(B, -1))  # (B, shape_num)
+            best_shape = self.estimate_shape(feat_trans)  # (B, shape_num)
             best_shape = best_shape[:, None]  # (B, 1, shape_num)
             best_shape = best_shape.repeat_interleave(T, 1)  # (B, T, shape_num)
             best_shape_flat = best_shape.view(B * T, -1)
@@ -646,11 +656,11 @@ class MeshRecovery(pl.LightningModule):
             aux_pose_loss = rotation_6d_difference(body_pose_6d, aux_pose_6d).sum(dim=-1).mean()
 
             # shape parameter estimation
-            part_shape = self.shape_estimator(partial_pcd_feat.view(B, -1))  # (B, shape_num)
+            part_shape = self.estimate_shape(partial_pcd_feat)  # (B, shape_num)
             part_shape = part_shape[:, None]  # (B, 1, shape_num)
             part_shape = part_shape.repeat_interleave(T, 1)  # (B, T, shape_num)
 
-            full_shape = self.shape_estimator(feat_trans.view(B, -1))  # (B, shape_num)
+            full_shape = self.estimate_shape(feat_trans)  # (B, shape_num)
             full_shape = full_shape[:, None]  # (B, 1, shape_num)
             full_shape = full_shape.repeat_interleave(T, 1)  # (B, T, shape_num)
 
@@ -776,10 +786,17 @@ class MeshRecovery(pl.LightningModule):
                 joint_recon_loss=joint_recon_loss,
                 shape_loss=shape_loss,
                 vertex_loss=vertex_loss,
+                joint_error=(part_keypoint - joints).norm(dim=-1).mean(),
                 padding_mask=padding_mask1d
             )
         
     def validation_epoch_end(self, outputs):
+        # The last batch can be smaller, so the batches are weighted by their size.
+        batch_size = torch.tensor([len(output['input_pcd']) for output in outputs], dtype=torch.float)
+
+        def average(values):
+            return (torch.stack(values, 0).cpu() * batch_size).sum() / batch_size.sum()
+
         input_pcd = outputs[0]['input_pcd'][:self.log_gif_num].cpu()
         joints = outputs[0]['joints'][:self.log_gif_num].cpu()
         body_pose = outputs[0]['body_pose'][:self.log_gif_num].cpu()
@@ -817,13 +834,13 @@ class MeshRecovery(pl.LightningModule):
                 shape_loss.append(output['shape_loss'])
                 vertex_loss.append(output['vertex_loss'])
             
-            aux_pose_loss = torch.stack(aux_pose_loss, 0).mean()
-            kl_pose_loss = torch.stack(kl_pose_loss, 0).mean()
-            pose_recon_loss = torch.stack(pose_recon_loss, 0).mean()
-            joint_recon_loss = torch.stack(joint_recon_loss, 0).mean()
-            vol_fit_loss = torch.stack(vol_fit_loss, 0).mean()
-            shape_loss = torch.stack(shape_loss, 0).mean()
-            vertex_loss = torch.stack(vertex_loss, 0).mean()
+            aux_pose_loss = average(aux_pose_loss)
+            kl_pose_loss = average(kl_pose_loss)
+            pose_recon_loss = average(pose_recon_loss)
+            joint_recon_loss = average(joint_recon_loss)
+            vol_fit_loss = average(vol_fit_loss)
+            shape_loss = average(shape_loss)
+            vertex_loss = average(vertex_loss)
 
             self.val_loss_terms = dict(
                 aux_pose_loss=aux_pose_loss,
@@ -842,6 +859,7 @@ class MeshRecovery(pl.LightningModule):
             joint_recon_loss = []
             shape_loss = []
             vertex_loss = []
+            joint_error = []
 
             for output in outputs:
                 aux_pose_loss.append(output['aux_pose_loss'])
@@ -850,13 +868,14 @@ class MeshRecovery(pl.LightningModule):
                 joint_recon_loss.append(output['joint_recon_loss'])
                 shape_loss.append(output['shape_loss'])
                 vertex_loss.append(output['vertex_loss'])
+                joint_error.append(output['joint_error'])
             
-            aux_pose_loss = torch.stack(aux_pose_loss, 0).mean()
-            feature_loss = torch.stack(feature_loss, 0).mean()
-            pose_recon_loss = torch.stack(pose_recon_loss, 0).mean()
-            joint_recon_loss = torch.stack(joint_recon_loss, 0).mean()
-            shape_loss = torch.stack(shape_loss, 0).mean()
-            vertex_loss = torch.stack(vertex_loss, 0).mean()
+            aux_pose_loss = average(aux_pose_loss)
+            feature_loss = average(feature_loss)
+            pose_recon_loss = average(pose_recon_loss)
+            joint_recon_loss = average(joint_recon_loss)
+            shape_loss = average(shape_loss)
+            vertex_loss = average(vertex_loss)
 
             self.val_loss_terms = dict(
                 aux_pose_loss=aux_pose_loss,
@@ -864,7 +883,9 @@ class MeshRecovery(pl.LightningModule):
                 pose_recon_loss=pose_recon_loss,
                 joint_recon_loss=joint_recon_loss,
                 shape_loss=shape_loss,
-                vertex_loss=vertex_loss
+                vertex_loss=vertex_loss,
+                joint_error=average(joint_error),
+                rotation_error=pose_recon_loss / (self.state_dim // 3)
             )
     
         

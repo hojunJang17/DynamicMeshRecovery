@@ -106,13 +106,17 @@ else:
     if len(ckpt_path_list) > 0:
         ckpt_path = sorted(ckpt_path_list)[-1]
 
+checkpoint = None
+opt.shape_per_frame = False
+if opt.pretrained_mode in (1, 2):
+    checkpoint = torch.load(opt.pretrained_pth, map_location='cpu')['state_dict']
+    opt.shape_per_frame = checkpoint['shape_estimator.0.weight'].shape[1] == opt.nhidden_kypt
+
 dataset = DATA_PL(opt)
 model = MeshRecovery(opt)
 
 # loading checkpoints
 if opt.pretrained_mode == 1:
-    checkpoint = torch.load(opt.pretrained_pth)
-    checkpoint = checkpoint['state_dict']
     modules = [
         'extract_post_dist',
         'extract_prior_dist',
@@ -144,9 +148,11 @@ if opt.pretrained_mode == 1:
             model.shape_estimator.load_state_dict(ckpt_part)
 
 elif opt.pretrained_mode == 2:
-    checkpoint = torch.load(opt.pretrained_pth)
-    checkpoint = checkpoint['state_dict']
-    model.load_state_dict(checkpoint)
+    # SMPL and MANO come from data/models, so the checkpoint may lack their buffers.
+    missing, unexpected = model.load_state_dict(checkpoint, strict=False)
+    wrong = [key for key in missing + unexpected if not key.startswith(('body_model.', 'hand_model.'))]
+    if wrong:
+        raise ValueError('The checkpoint does not match the model: %s' % wrong)
 
 logger = pl.loggers.TensorBoardLogger(save_dir=logger_path, version=0)
 
