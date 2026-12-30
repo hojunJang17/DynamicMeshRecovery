@@ -109,7 +109,7 @@ python train.py --dataset [DATASET_NAME] --nbatch 32 --Ttot 40 --inputpc_size 10
 ```
 
 ## Third-party code
-`src/dataset/manopth` is a modified copy of [manopth](https://github.com/hassony2/manopth) (GPL-3.0, see its [LICENSE](./src/dataset/manopth/LICENSE)).
+`src/dataset/manopth` is a modified copy of [manopth](https://github.com/hassony2/manopth) (GPL-3.0, see its [LICENSE](./src/dataset/manopth/LICENSE)). The licenses of the other code we adapted are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## Bibtex
 ```bibtex
